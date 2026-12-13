@@ -20,12 +20,12 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       - key: DB_HOST
-        sync: false
+        value: gateway01.ap-northeast-1.prod.tidbcloud.com
       - key: DB_PORT
         value: "4000"
       - key: DB_USER
-        sync: false
+        value: 3geKPX1pNixMQTA.root
       - key: DB_PASSWORD
         sync: false
       - key: DB_NAME
-        sync: false
+        value: face_attendance_system

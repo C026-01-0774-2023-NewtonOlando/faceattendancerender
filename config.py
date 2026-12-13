@@ -33,22 +33,29 @@ _url_cfg = _parse_database_url(
     os.environ.get("DATABASE_URL") or os.environ.get("DB_URL", "")
 )
 
+def _first_env(*names):
+    for name in names:
+        if os.environ.get(name):
+            return os.environ[name]
+    return None
+
+
 MYSQL_HOST = (
-    os.environ.get("DB_HOST") or _url_cfg.get("host") or "localhost"
+    _first_env("DB_HOST", "TIDB_HOST") or _url_cfg.get("host") or "localhost"
 )
 MYSQL_PORT = int(
-    os.environ.get("DB_PORT") or _url_cfg.get("port") or 3306
+    _first_env("DB_PORT", "TIDB_PORT") or _url_cfg.get("port") or 3306
 )
 MYSQL_USER = (
-    os.environ.get("DB_USER") or _url_cfg.get("user") or "root"
+    _first_env("DB_USER", "TIDB_USER") or _url_cfg.get("user") or "root"
 )
 MYSQL_PASSWORD = (
-    os.environ.get("DB_PASSWORD")
-    if os.environ.get("DB_PASSWORD") is not None
+    _first_env("DB_PASSWORD", "TIDB_PASSWORD")
+    if _first_env("DB_PASSWORD", "TIDB_PASSWORD") is not None
     else _url_cfg.get("password", "")
 )
 MYSQL_DATABASE = (
-    os.environ.get("DB_NAME")
+    _first_env("DB_NAME", "TIDB_DATABASE", "TIDB_DB_NAME")
     or _url_cfg.get("database")
     or "face_attendance_system"
 )
