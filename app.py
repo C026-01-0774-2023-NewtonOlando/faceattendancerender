@@ -275,8 +275,20 @@ def healthz():
     return jsonify({
         "status": "ok",
         "database": "connected" if db_ok else "unavailable",
+        # Non-secret diagnostics: shows which DB host this instance is
+        # actually using (catches "still localhost" env-var mistakes).
+        "database_target": _db_target(),
         "recognizer": "loaded" if _recognizer is not None else "lazy/not-loaded",
     })
+
+
+def _db_target():
+    try:
+        from config import MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE
+
+        return f"{MYSQL_HOST}:{MYSQL_PORT}/{MYSQL_DATABASE}"
+    except Exception:
+        return "unknown"
 
 
 # =====================================
