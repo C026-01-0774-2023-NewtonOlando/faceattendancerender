@@ -45,14 +45,15 @@ from admin.auth import login_required
 
 # Initialize App
 app = Flask(__name__)
-app.secret_key = "face_attendance_system"
+app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me-in-render")
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # App Configurations
-UPLOAD_FOLDER = os.path.join(
-    os.getcwd(),
-    "uploads",
-    "exams"
-)
+# NOTE: runtime uploads are EPHEMERAL on Render free (lost on spin-down /
+# redeploy). Exam PDFs committed in uploads/exams/ ship with the repo;
+# PDFs uploaded after deploy only last until the instance restarts.
+UPLOAD_FOLDER = os.path.join(BASE_DIR, "uploads", "exams")
 
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 
@@ -61,9 +62,36 @@ if not os.path.exists(UPLOAD_FOLDER):
     os.makedirs(UPLOAD_FOLDER)
 
 # =====================================
-# LOAD RECOGNIZER
+# LOAD RECOGNIZER (LAZILY)
 # =====================================
-recognizer = FaceRecognizer()
+# Loading InsightFace (buffalo_l/s) at import time OOMs / times out on
+# Render free (512 MB RAM, 0.1 CPU) and downloads ~100-300 MB of models
+# before the port even opens. Load on first recognition request instead,
+# and never let a model failure take the whole site down.
+_recognizer = None
+_recognizer_error = None
+_recognizer_lock = threading.Lock()
+
+
+def get_recognizer():
+    global _recognizer, _recognizer_error
+    if _recognizer is not None:
+        return _recognizer
+    from config import DISABLE_FACE_RECOGNITION
+
+    if DISABLE_FACE_RECOGNITION:
+        _recognizer_error = "Face recognition disabled (DISABLE_FACE_RECOGNITION=1)"
+        return None
+    with _recognizer_lock:
+        if _recognizer is not None:
+            return _recognizer
+        try:
+            _recognizer = FaceRecognizer()
+        except Exception as exc:  # missing model/OOM/deps -> degrade gracefully
+            _recognizer_error = str(exc)
+            print(f"Face recognizer unavailable: {exc}")
+            return None
+    return _recognizer
 
 # Track processed (subject_code, date) pairs to avoid redundant absent marking
 _processed_absent = set()
@@ -110,9 +138,14 @@ def _auto_mark_absent():
         time.sleep(60)
 
 
-# Start automatic absent-marking background thread
-absent_thread = threading.Thread(target=_auto_mark_absent, daemon=True)
-absent_thread.start()
+# Start automatic absent-marking background thread.
+# Disabled by default on Render (see config.ENABLE_BACKGROUND_THREAD):
+# it polls the cloud DB every 60s and burns free-tier Request Units.
+from config import ENABLE_BACKGROUND_THREAD as _ENABLE_BG_THREAD
+
+if _ENABLE_BG_THREAD:
+    absent_thread = threading.Thread(target=_auto_mark_absent, daemon=True)
+    absent_thread.start()
 
 
 # =====================================
@@ -228,6 +261,24 @@ def home():
     return render_template("index.html")
 
 
+@app.route("/healthz")
+def healthz():
+    """Liveness probe (also useful to wake a spun-down Render instance)."""
+    db_ok = False
+    try:
+        conn = get_connection(retries=1)
+        conn.cursor().execute("SELECT 1")
+        conn.close()
+        db_ok = True
+    except Exception:
+        db_ok = False
+    return jsonify({
+        "status": "ok",
+        "database": "connected" if db_ok else "unavailable",
+        "recognizer": "loaded" if _recognizer is not None else "lazy/not-loaded",
+    })
+
+
 # =====================================
 # STUDENT PORTAL
 # =====================================
@@ -303,7 +354,9 @@ def admin_login():
         username = request.form.get("username")
         password = request.form.get("password")
 
-        if username == "admin" and password == "admin123":
+        from config import ADMIN_USERNAME, ADMIN_PASSWORD
+
+        if username == ADMIN_USERNAME and password == ADMIN_PASSWORD:
             session["admin_logged_in"] = True
             return redirect("/admin/dashboard")
 
@@ -438,6 +491,15 @@ def live_recognition():
         image_bytes = base64.b64decode(encoded)
         np_array = np.frombuffer(image_bytes, np.uint8)
         frame = cv2.imdecode(np_array, cv2.IMREAD_COLOR)
+        if frame is None:
+            return jsonify({"status": "error", "message": "Invalid image"})
+
+        recognizer = get_recognizer()
+        if recognizer is None:
+            return jsonify({
+                "status": "recognizer_unavailable",
+                "message": f"Face model not loaded: {_recognizer_error}",
+            }), 503
 
         student_id, score = recognizer.recognize(frame)
 
@@ -526,6 +588,20 @@ def verify_exam_face():
         image_bytes = base64.b64decode(encoded)
         np_array = np.frombuffer(image_bytes, np.uint8)
         frame = cv2.imdecode(np_array, cv2.IMREAD_COLOR)
+        if frame is None:
+            return jsonify({
+                "verified": False,
+                "reason": "error",
+                "message": "Error: Invalid image"
+            })
+
+        recognizer = get_recognizer()
+        if recognizer is None:
+            return jsonify({
+                "verified": False,
+                "reason": "recognizer_unavailable",
+                "message": f"Face model not loaded: {_recognizer_error}"
+            }), 503
 
         detected_id, score = recognizer.recognize(frame)
 
@@ -767,7 +843,7 @@ def register_student():
 
         images = request.files.getlist("images")
 
-        upload_path = os.path.join("dataset", student_id)
+        upload_path = os.path.join(BASE_DIR, "dataset", student_id)
 
         if not os.path.exists(upload_path):
             os.makedirs(upload_path)
@@ -976,8 +1052,11 @@ def test():
 # RUN APPLICATION
 # =====================================
 if __name__ == "__main__":
+    # Local dev only. On Render, gunicorn serves the app and binds $PORT:
+    #   gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120
+    port = int(os.environ.get("PORT", "5000"))
     app.run(
-        debug=True,
+        debug=os.environ.get("FLASK_DEBUG", "1") == "1",
         host="0.0.0.0",
-        port=5000
+        port=port
     )

@@ -3,6 +3,7 @@ from recognition.matcher import FaceMatcher
 from recognition.embedding_manager import (
     EmbeddingManager
 )
+from config import EMBEDDINGS_DIR
 
 
 class FaceRecognizer:
@@ -13,9 +14,7 @@ class FaceRecognizer:
 
         self.matcher = FaceMatcher()
 
-        self.manager = EmbeddingManager(
-            "recognition/embeddings"
-        )
+        self.manager = EmbeddingManager(EMBEDDINGS_DIR)
 
         self.manager.load()
 

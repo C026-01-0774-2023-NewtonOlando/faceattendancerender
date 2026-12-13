@@ -32,3 +32,21 @@ def get_all_students():
     conn.close()
 
     return rows
+
+
+def get_student(student_id):
+    """Return one student dict by student_id, or None (used by app.py)."""
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    cursor.execute("""
+        SELECT *
+        FROM students
+        WHERE student_id = %s
+        LIMIT 1
+    """, (student_id,))
+
+    row = cursor.fetchone()
+    conn.close()
+
+    return row
