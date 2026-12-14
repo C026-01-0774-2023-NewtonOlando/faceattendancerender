@@ -254,6 +254,16 @@ def _get_student_portal_context():
 
 
 # =====================================
+# ERROR HANDLER: surface real 500 cause
+# =====================================
+@app.errorhandler(500)
+def _handle_500(err):
+    import traceback
+    traceback.print_exc()
+    return f"Internal Server Error: {repr(err)}", 500
+
+
+# =====================================
 # HOME
 # =====================================
 @app.route("/")
@@ -392,8 +402,7 @@ def admin_logout():
 @app.route("/admin/dashboard")
 @login_required
 def admin_dashboard():
-    try:
-        subject_stats = get_subject_attendance_stats()
+    subject_stats = get_subject_attendance_stats()
 
     subject_labels = []
     subject_values = []
@@ -453,11 +462,6 @@ def admin_dashboard():
         average_attendance = round(total_percentage / len(students_list), 2)
     else:
         average_attendance = 0
-
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return f"Admin dashboard error: {repr(e)}", 500
 
     return render_template(
         "admin_dashboard.html",
