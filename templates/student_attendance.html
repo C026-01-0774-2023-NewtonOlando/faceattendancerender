@@ -394,7 +394,12 @@ function captureFrame(){
 
         else if(data.status==="no_face"){
 
-            status.innerHTML="👤 No Face Detected";
+            status.innerHTML="No Face Detected";
+
+        }
+        else if(data.status==="recognizer_unavailable"){
+
+            status.innerHTML="Face model not loaded on server";
 
         }
 

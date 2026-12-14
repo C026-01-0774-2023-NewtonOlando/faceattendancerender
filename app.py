@@ -392,7 +392,8 @@ def admin_logout():
 @app.route("/admin/dashboard")
 @login_required
 def admin_dashboard():
-    subject_stats = get_subject_attendance_stats()
+    try:
+        subject_stats = get_subject_attendance_stats()
 
     subject_labels = []
     subject_values = []
@@ -452,6 +453,11 @@ def admin_dashboard():
         average_attendance = round(total_percentage / len(students_list), 2)
     else:
         average_attendance = 0
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return f"Admin dashboard error: {repr(e)}", 500
 
     return render_template(
         "admin_dashboard.html",
